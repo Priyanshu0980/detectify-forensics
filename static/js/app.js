@@ -248,6 +248,7 @@
                 : '';
             const telemetryHtml = t.bayer_corr !== undefined
                 ? `
+                    <span class="meta-chip">ViT AI: ${escapeHtml(t.vit_ai)}%</span>
                     <span class="meta-chip">ELA Mean: ${escapeHtml(t.ela_mean)}</span>
                     <span class="meta-chip">Chroma Noise: ${escapeHtml(t.chroma_noise)}</span>
                     <span class="meta-chip">Bayer Corr: ${escapeHtml(t.bayer_corr)}</span>

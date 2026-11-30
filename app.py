@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageEnhance, UnidentifiedImageError
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
-from forensic_engine import LiteCNNModel, extract_forensic_features
+from forensic_engine import LiteCNNModel, MobileNetEmbedder, ViTDetector, extract_forensic_features
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
@@ -21,6 +21,8 @@ TEST_DATASET_DIR = os.path.join(BASE_DIR, 'test_dataset')
 
 TFLITE_FILENAME = 'model_ai_artbench_lite.tflite'
 TFLITE_PATH = os.path.join(BASE_DIR, TFLITE_FILENAME)
+MNV3_PATH = os.path.join(BASE_DIR, 'models', 'mobilenetv3_embed.tflite')
+VIT_ONNX_PATH = os.path.join(BASE_DIR, 'models', 'ai_detect_distilled', 'onnx', 'model_quantized.onnx')
 MODEL_FILENAME = 'model_ai_artbench_run.h5'
 MODEL_PATH = os.path.join(BASE_DIR, MODEL_FILENAME)
 HYBRID_MODEL_PATH = os.path.join(BASE_DIR, 'model_hybrid_forensic.joblib')
@@ -53,8 +55,10 @@ else:
         inputs=model.inputs,
         outputs=model.get_layer('conv2d').output,
     )
+mnv3_model = MobileNetEmbedder(MNV3_PATH) if os.path.exists(MNV3_PATH) else None
+vit_model = ViTDetector(VIT_ONNX_PATH) if os.path.exists(VIT_ONNX_PATH) else None
 hybrid_bundle = joblib.load(HYBRID_MODEL_PATH) if os.path.exists(HYBRID_MODEL_PATH) else None
-print('Model loaded successfully! Hybrid ensemble:', hybrid_bundle is not None)
+print('Models loaded! TFLite:', isinstance(model, LiteCNNModel), '| ViT:', vit_model is not None, '| MNV3:', mnv3_model is not None, '| Hybrid:', hybrid_bundle is not None)
 print('=' * 60)
 
 
@@ -292,13 +296,24 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
 
     file_size_kb = round(os.path.getsize(filepath) / 1024, 1)
 
-    feats, telemetry, normalized_array, ela_global_scaled = extract_forensic_features(filepath, model)
+    feats, mnv3_emb, telemetry, normalized_array, ela_global_scaled = extract_forensic_features(
+        filepath,
+        model,
+        vit_model=vit_model,
+        mnv3_model=mnv3_model,
+    )
     ela_filepath = os.path.join(ELA_DIR, f'ela_{upload_id}.png')
     ela_global_scaled.save(ela_filepath)
 
     if hybrid_bundle is not None:
         clf = hybrid_bundle['classifier']
-        probs = clf.predict_proba(feats.reshape(1, -1))[0]
+        pca = hybrid_bundle.get('pca')
+        if pca is not None:
+            emb_pca = pca.transform(mnv3_emb.reshape(1, -1))
+            model_input = np.hstack([feats.reshape(1, -1), emb_pca])
+        else:
+            model_input = feats.reshape(1, -1)
+        probs = clf.predict_proba(model_input)[0]
         classes = hybrid_bundle['classes']
         pred_idx = int(np.argmax(probs))
         result = classes[pred_idx]
@@ -532,6 +547,8 @@ def health():
         'status': 'ok',
         'model_loaded': model is not None,
         'hybrid_loaded': hybrid_bundle is not None,
+        'vit_loaded': vit_model is not None,
+        'mnv3_loaded': mnv3_model is not None,
         'runtime': 'tflite' if isinstance(model, LiteCNNModel) else 'keras',
     })
 

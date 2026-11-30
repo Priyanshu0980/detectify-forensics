@@ -141,6 +141,7 @@
                     <span class="meta-chip">{{ analysis.metadata.size_kb }} KB</span>
                 {% endif %}
                 {% if analysis and analysis.telemetry %}
+                    <span class="meta-chip">ViT AI: {{ analysis.telemetry.vit_ai }}%</span>
                     <span class="meta-chip">ELA Mean: {{ analysis.telemetry.ela_mean }}</span>
                     <span class="meta-chip">Chroma Noise: {{ analysis.telemetry.chroma_noise }}</span>
                     <span class="meta-chip">Bayer Corr: {{ analysis.telemetry.bayer_corr }}</span>

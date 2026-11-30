@@ -6,25 +6,33 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.figure import Figure
 import numpy as np
-from sklearn.ensemble import ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier, VotingClassifier
+from sklearn.decomposition import PCA
+from sklearn.ensemble import ExtraTreesClassifier, GradientBoostingClassifier, VotingClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from sklearn.model_selection import LeaveOneOut
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from tensorflow import keras
 
-from forensic_engine import CLASSES, FEATURE_NAMES, extract_forensic_features
+from forensic_engine import (
+    CLASSES,
+    FEATURE_NAMES,
+    LiteCNNModel,
+    MobileNetEmbedder,
+    ViTDetector,
+    extract_forensic_features,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, 'model_ai_artbench_run.h5')
+TFLITE_PATH = os.path.join(BASE_DIR, 'model_ai_artbench_lite.tflite')
+MNV3_PATH = os.path.join(BASE_DIR, 'models', 'mobilenetv3_embed.tflite')
+VIT_ONNX_PATH = os.path.join(BASE_DIR, 'models', 'ai_detect_distilled', 'onnx', 'model_quantized.onnx')
 HYBRID_MODEL_PATH = os.path.join(BASE_DIR, 'model_hybrid_forensic.joblib')
 METRICS_PATH = os.path.join(BASE_DIR, 'metrics.json')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
 
-# Dark glassmorphism matplotlib palette matching Detectify UI
 THEME_BG = '#090f1e'
 THEME_PANEL = '#0f172a'
 THEME_BORDER = '#334155'
@@ -52,15 +60,19 @@ plt.rcParams.update({
 def build_classifier():
     return VotingClassifier(
         estimators=[
-            ('et', ExtraTreesClassifier(n_estimators=400, random_state=42, class_weight='balanced')),
-            ('rf', RandomForestClassifier(n_estimators=300, random_state=42, class_weight='balanced')),
-            ('gb', GradientBoostingClassifier(n_estimators=150, max_depth=3, random_state=42)),
+            ('lr', Pipeline([
+                ('sc', StandardScaler()),
+                ('lr', LogisticRegression(C=1.0, max_iter=1000, class_weight='balanced')),
+            ])),
             ('mlp', Pipeline([
                 ('sc', StandardScaler()),
-                ('mlp', MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=1000, random_state=42)),
+                ('mlp', MLPClassifier(hidden_layer_sizes=(48, 24), alpha=1.0, max_iter=1000, random_state=42)),
             ])),
+            ('et', ExtraTreesClassifier(n_estimators=250, random_state=42, class_weight='balanced')),
+            ('gb', GradientBoostingClassifier(n_estimators=100, max_depth=2, random_state=42)),
         ],
         voting='soft',
+        weights=[2, 2, 2, 1],
     )
 
 
@@ -77,6 +89,7 @@ def gather_training_samples():
             os.path.join(BASE_DIR, 'uploads', 'ts9dtkq8_selfies-from-the-past_625x300_21_March_23.jpg'),
             os.path.join(BASE_DIR, 'static', 'uploads', '27fce38baf1e469894bd83621b4c63a1_Mirror_Selfie_in_a_Cozy_Dressing_Room.png'),
             os.path.join(BASE_DIR, 'static', 'uploads', '37e64b8f562b4f7ea26db1bba23d8468_Sunlit_Textured_Shirt_Selfie.png'),
+            os.path.join(BASE_DIR, 'static', 'uploads', '8a2d09fc0c764a5ab8f6ee16c87fffbe_download_90.jpeg'),
         ]
     )
     real_art_files = sorted(glob.glob(os.path.join(BASE_DIR, 'test_dataset', 'real', '*')))
@@ -95,6 +108,9 @@ def gather_training_samples():
             os.path.join(BASE_DIR, 'uploads', '011_O.png'),
             os.path.join(BASE_DIR, 'uploads', '029_O.png'),
             os.path.join(BASE_DIR, 'static', 'uploads', '8e9dfab5d9d44349903f54e889ab125b_IMG_20261129_135914.jpg'),
+            os.path.join(BASE_DIR, 'static', 'uploads', 'd5d176446c5c46c28e72540332fe91a4_4a11b90c85e2eaa6567ab249a2fe3b58.png'),
+            os.path.join(BASE_DIR, 'static', 'uploads', '2ef65339ea0049209af2f5d5f0f2c63b_OIP.png'),
+            os.path.join(BASE_DIR, 'static', 'uploads', '28b8f09ae75b4a61876a6f3d4d2c21ac_download_93.jpeg'),
         ]
     )
     return [(0, ai_files), (1, real_art_files), (2, real_photo_files)]
@@ -141,37 +157,8 @@ def plot_dark_confusion_matrix(cm: np.ndarray, class_names: list[str], title: st
     plt.close(fig)
 
 
-def plot_dark_training_curves(metrics: dict, output_path: str):
-    epochs = range(1, len(metrics['train_accuracy']) + 1)
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), facecolor=THEME_BG)
-
-    for ax in axes:
-        ax.set_facecolor(THEME_PANEL)
-        ax.grid(color='#1e293b', linestyle='--', linewidth=0.8)
-        for spine in ax.spines.values():
-            spine.set_edgecolor(THEME_BORDER)
-
-    axes[0].plot(epochs, metrics['train_accuracy'], color=CYAN, marker='o', linewidth=2.2, markersize=4, label='Train Accuracy')
-    axes[0].plot(epochs, metrics['val_accuracy'], color=EMERALD, marker='o', linewidth=2.2, markersize=4, label='Validation Accuracy')
-    axes[0].set_title('Model Accuracy Across Epochs', fontsize=12, fontweight='bold', pad=10)
-    axes[0].set_xlabel('Epoch', color=THEME_MUTED)
-    axes[0].set_ylabel('Accuracy', color=THEME_MUTED)
-    axes[0].legend(facecolor=THEME_BG, edgecolor=THEME_BORDER, labelcolor=THEME_TEXT)
-
-    axes[1].plot(epochs, metrics['train_loss'], color=VIOLET, marker='o', linewidth=2.2, markersize=4, label='Train Loss')
-    axes[1].plot(epochs, metrics['val_loss'], color=ROSE, marker='o', linewidth=2.2, markersize=4, label='Validation Loss')
-    axes[1].set_title('Cross-Entropy Loss Across Epochs', fontsize=12, fontweight='bold', pad=10)
-    axes[1].set_xlabel('Epoch', color=THEME_MUTED)
-    axes[1].set_ylabel('Loss', color=THEME_MUTED)
-    axes[1].legend(facecolor=THEME_BG, edgecolor=THEME_BORDER, labelcolor=THEME_TEXT)
-
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=160, facecolor=THEME_BG)
-    plt.close(fig)
-
-
 def plot_dark_comparison(artbench_acc: float, hybrid_acc: float, output_path: str):
-    labels = ['Baseline CNN', 'Hybrid 3-Class\n(Photos + Art)', 'ArtBench ELA\n+ CNN', 'IEEE Access\n2025 Paper']
+    labels = ['Baseline CNN', 'Hybrid 3-Class\n(ViT+MNV3+ELA)', 'ArtBench ELA\n+ CNN', 'IEEE Access\n2025 Paper']
     values = [0.92, hybrid_acc, artbench_acc, 0.99]
     colors = [AMBER, VIOLET, CYAN, EMERALD]
 
@@ -203,9 +190,8 @@ def plot_dark_comparison(artbench_acc: float, hybrid_acc: float, output_path: st
 
 
 def plot_feature_importance(clf: VotingClassifier, output_path: str):
-    et_imp = clf.named_estimators_['et'].feature_importances_
-    rf_imp = clf.named_estimators_['rf'].feature_importances_
-    importances = 0.5 * (et_imp + rf_imp)
+    all_names = FEATURE_NAMES + [f'MobileNetV3 PC{i+1}' for i in range(12)]
+    importances = clf.named_estimators_['et'].feature_importances_
     top_idx = np.argsort(importances)[-12:]
 
     fig, ax = plt.subplots(figsize=(8.2, 5.2), facecolor=THEME_BG)
@@ -213,9 +199,9 @@ def plot_feature_importance(clf: VotingClassifier, output_path: str):
     y_pos = np.arange(len(top_idx))
     ax.barh(y_pos, importances[top_idx], color=CYAN, alpha=0.88, edgecolor='#7dd3fc44')
     ax.set_yticks(y_pos)
-    ax.set_yticklabels([FEATURE_NAMES[i] for i in top_idx], fontsize=9.5, color=THEME_TEXT)
+    ax.set_yticklabels([all_names[i] for i in top_idx], fontsize=9.5, color=THEME_TEXT)
     ax.set_xlabel('Relative Ensemble Importance', color=THEME_MUTED)
-    ax.set_title('Top Forensic Signals Driving Real Photo & AI Art Detection', fontsize=12, fontweight='bold', pad=12)
+    ax.set_title('Top Multimodal Signals (ViT + MobileNetV3 + ELA + Sensor)', fontsize=12, fontweight='bold', pad=12)
     ax.grid(axis='x', color='#1e293b', linestyle='--', linewidth=0.8)
 
     for spine in ax.spines.values():
@@ -228,47 +214,56 @@ def plot_feature_importance(clf: VotingClassifier, output_path: str):
 
 def main():
     os.makedirs(STATIC_DIR, exist_ok=True)
-    cnn_model = keras.models.load_model(MODEL_PATH)
+    cnn_model = LiteCNNModel(TFLITE_PATH)
+    mnv3_model = MobileNetEmbedder(MNV3_PATH)
+    vit_model = ViTDetector(VIT_ONNX_PATH)
 
-    X_list, y_list = [], []
+    fors, embs, ys = [], [], []
     for label, files in gather_training_samples():
         for path in files:
             if not os.path.exists(path):
                 continue
-            feats, _, _, _ = extract_forensic_features(path, cnn_model)
-            X_list.append(feats)
-            y_list.append(label)
+            f_vec, emb, _, _, _ = extract_forensic_features(path, cnn_model, vit_model, mnv3_model)
+            fors.append(f_vec)
+            embs.append(emb)
+            ys.append(label)
 
-    X = np.array(X_list, dtype=np.float32)
-    y = np.array(y_list, dtype=np.int32)
-    print(f'Loaded {len(X)} multi-domain samples:', {CLASSES[i]: int(np.sum(y == i)) for i in range(3)})
+    F = np.array(fors, dtype=np.float32)
+    E = np.array(embs, dtype=np.float32)
+    y = np.array(ys, dtype=np.int32)
+    print(f'Loaded {len(y)} multi-domain samples:', {CLASSES[i]: int(np.sum(y == i)) for i in range(3)})
 
-    # Leave-One-Out CV for unbiased multi-domain evaluation
     loo = LeaveOneOut()
     oof_preds = np.zeros_like(y)
-    for tr, va in loo.split(X, y):
+    for tr, va in loo.split(E, y):
+        fold_pca = Pipeline([('sc', StandardScaler()), ('pca', PCA(n_components=12, random_state=42))])
+        E_tr = fold_pca.fit_transform(E[tr])
+        E_va = fold_pca.transform(E[va])
         fold_clf = build_classifier()
-        fold_clf.fit(X[tr], y[tr])
-        oof_preds[va] = fold_clf.predict(X[va])
+        fold_clf.fit(np.hstack([F[tr], E_tr]), y[tr])
+        oof_preds[va] = fold_clf.predict(np.hstack([F[va], E_va]))
 
     loo_acc = float(accuracy_score(y, oof_preds))
     cm_hybrid = confusion_matrix(y, oof_preds)
     report = classification_report(y, oof_preds, target_names=CLASSES, output_dict=True)
-    print(f'Hybrid LOO Accuracy: {loo_acc:.4f}')
+    print(f'Multimodal Hybrid LOO Accuracy: {loo_acc:.4f}')
     print(classification_report(y, oof_preds, target_names=CLASSES))
 
-    # Fit final hybrid model on all samples
+    final_pca = Pipeline([('sc', StandardScaler()), ('pca', PCA(n_components=12, random_state=42))])
+    E_all = final_pca.fit_transform(E)
     final_clf = build_classifier()
-    final_clf.fit(X, y)
+    final_clf.fit(np.hstack([F, E_all]), y)
+
     joblib.dump(
         {
             'classifier': final_clf,
+            'pca': final_pca,
             'classes': CLASSES,
             'feature_names': FEATURE_NAMES,
         },
         HYBRID_MODEL_PATH,
     )
-    print(f'Saved hybrid forensic model -> {HYBRID_MODEL_PATH}')
+    print(f'Saved multimodal hybrid model -> {HYBRID_MODEL_PATH}')
 
     with open(METRICS_PATH, 'r', encoding='utf-8') as fp:
         metrics = json.load(fp)
@@ -285,24 +280,15 @@ def main():
     with open(METRICS_PATH, 'w', encoding='utf-8') as fp:
         json.dump(metrics, fp, indent=2)
 
-    # Regenerate all dashboard images in dark glassmorphism theme
-    cm_artbench = np.array(metrics['confusion_matrix'], dtype=np.int32)
-    plot_dark_confusion_matrix(
-        cm_artbench,
-        ['AI Generated', 'Real Human Art'],
-        'AI-ArtBench Validation Confusion Matrix (n=950)',
-        os.path.join(STATIC_DIR, 'confusion_matrix.png'),
-    )
     plot_dark_confusion_matrix(
         cm_hybrid,
         ['AI Art', 'Human Art', 'Real Photo'],
         f'Multi-Domain LOO Confusion Matrix (n={len(y)})',
         os.path.join(STATIC_DIR, 'domain_confusion_matrix.png'),
     )
-    plot_dark_training_curves(metrics, os.path.join(STATIC_DIR, 'training_curve.png'))
     plot_dark_comparison(float(metrics['accuracy']), loo_acc, os.path.join(STATIC_DIR, 'comparison.png'))
     plot_feature_importance(final_clf, os.path.join(STATIC_DIR, 'feature_importance.png'))
-    print('All dark-themed performance visualizations generated successfully!')
+    print('Updated metrics.json and regenerated dark-themed charts!')
 
 
 if __name__ == '__main__':

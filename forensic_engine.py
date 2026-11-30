@@ -9,16 +9,50 @@ try:
 except ImportError:
     _LiteInterpreter = None
 
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None
+
+CLASSES = ['AI Generated Art', 'Real Human Art', 'Real Shot Photograph']
+
+FEATURE_NAMES = [
+    'ViT Global AI Score',
+    'ViT Center-Crop AI Score',
+    'CNN Global ELA AI Prob',
+    'CNN Center ELA AI Prob',
+    'Global ELA Mean (Q90)',
+    'Global ELA Std (Q90)',
+    'Global ELA Q90/Q75 Ratio',
+    'Native Patch ELA Mean',
+    'Native Patch ELA Std',
+    'Native Patch ELA P95',
+    'Native Patch Q90/Q75 Ratio',
+    'Luma Sensor Noise (MAD)',
+    'Chroma Noise (Cb/Cr MAD)',
+    'Chroma-to-Luma Ratio',
+    'Bayer R-G Correlation',
+    'Bayer G-B Correlation',
+    'DCT 8x8 Blockiness',
+    'Chroma 4:2:0 Subsampling',
+    'HSV Saturation Mean',
+    'HSV Saturation Std',
+    'Gradient Texture Mean',
+]
+
+
+def _get_tflite_interpreter_cls():
+    if _LiteInterpreter is not None:
+        return _LiteInterpreter
+    import tensorflow as tf
+    return tf.lite.Interpreter
+
 
 class LiteCNNModel:
     """Thread-safe TFLite wrapper providing softmax predictions and conv2d activations."""
 
     def __init__(self, tflite_path: str):
-        interpreter_cls = _LiteInterpreter
-        if interpreter_cls is None:
-            import tensorflow as tf
-            interpreter_cls = tf.lite.Interpreter
-
+        interpreter_cls = _get_tflite_interpreter_cls()
         self._lock = threading.Lock()
         self._interpreter = interpreter_cls(model_path=tflite_path)
         self._interpreter.allocate_tensors()
@@ -49,57 +83,49 @@ class LiteCNNModel:
             self._interpreter.invoke()
             return self._interpreter.get_tensor(self._feat_idx)[0].copy()
 
-CLASSES = ['AI Generated Art', 'Real Human Art', 'Real Shot Photograph']
 
-FEATURE_NAMES = [
-    'Global CNN AI Prob',
-    'Global CNN Real Prob',
-    'Global ELA Mean (Q90)',
-    'Global ELA Std (Q90)',
-    'Global ELA Mean (Q75)',
-    'Global ELA Q90/Q75 Ratio',
-    'Patch CNN AI Mean',
-    'Patch CNN AI Std',
-    'Native Patch ELA Mean',
-    'Native Patch ELA Variance',
-    'Native Patch ELA Std',
-    'Native Patch ELA P95',
-    'Native Patch Q90/Q75 Ratio',
-    'Luma Sensor Noise (MAD)',
-    'Chroma Noise (Cb/Cr MAD)',
-    'Chroma-to-Luma Ratio',
-    'SRM 3rd-Order Residual',
-    'Flat-Region Noise',
-    'Edge-Region Noise',
-    'Flat/Edge Noise Ratio',
-    'Bayer R-G Correlation',
-    'Bayer G-B Correlation',
-    'Bayer R-B Correlation',
-    'DCT 8x8 Blockiness',
-    'Chroma 4:2:0 Subsampling',
-    'Gradient Texture Mean',
-    'Gradient Texture Std',
-    'HSV Saturation Mean',
-    'HSV Saturation Std',
-    'FFT High/Mid Energy',
-    'FFT Mid/Low Energy',
-]
+class MobileNetEmbedder:
+    """Thread-safe TFLite MobileNetV3Small semantic embedder (576-d)."""
+
+    def __init__(self, tflite_path: str):
+        interpreter_cls = _get_tflite_interpreter_cls()
+        self._lock = threading.Lock()
+        self._interpreter = interpreter_cls(model_path=tflite_path)
+        self._interpreter.allocate_tensors()
+        self._in_idx = self._interpreter.get_input_details()[0]['index']
+        self._out_idx = self._interpreter.get_output_details()[0]['index']
+
+    def embed(self, pil_rgb: Image.Image) -> np.ndarray:
+        im224 = pil_rgb.resize((224, 224), Image.Resampling.BILINEAR)
+        arr224 = np.asarray(im224, dtype=np.float32)[np.newaxis, ...]
+        with self._lock:
+            self._interpreter.set_tensor(self._in_idx, arr224)
+            self._interpreter.invoke()
+            return self._interpreter.get_tensor(self._out_idx)[0].copy()
 
 
-def get_native_crops(rgb: Image.Image, crop_size: int = 256) -> list[Image.Image]:
-    w, h = rgb.size
-    cw, ch = min(w, crop_size), min(h, crop_size)
-    if w <= crop_size and h <= crop_size:
-        return [rgb]
-    cx, cy = (w - cw) // 2, (h - ch) // 2
-    coords = [
-        (cx, cy),
-        (0, 0),
-        (w - cw, 0),
-        (0, h - ch),
-        (w - cw, h - ch),
-    ]
-    return [rgb.crop((x, y, x + cw, y + ch)) for x, y in coords]
+class ViTDetector:
+    """Thread-safe ONNX Runtime wrapper for distilled ViT AI-vs-Real detector."""
+
+    def __init__(self, onnx_path: str):
+        if ort is None:
+            raise RuntimeError('onnxruntime is not installed')
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        self._lock = threading.Lock()
+        self._sess = ort.InferenceSession(onnx_path, opts, providers=['CPUExecutionProvider'])
+        self._in_name = self._sess.get_inputs()[0].name
+
+    def predict_ai_prob(self, pil_rgb: Image.Image) -> float:
+        im224 = pil_rgb.resize((224, 224), Image.Resampling.BILINEAR)
+        arr = np.asarray(im224, dtype=np.float32) / 127.5 - 1.0
+        nchw = np.transpose(arr, (2, 0, 1))[np.newaxis, ...]
+        with self._lock:
+            logits = self._sess.run(None, {self._in_name: nchw})[0][0]
+        exp = np.exp(logits - np.max(logits))
+        probs = exp / np.sum(exp)
+        return float(probs[0])
 
 
 def compute_jpeg_diff(pil_img: Image.Image, quality: int):
@@ -154,152 +180,105 @@ def _safe_corr(a: np.ndarray, b: np.ndarray) -> float:
     return 0.0 if np.isnan(val) else val
 
 
-def extract_forensic_features(image_path: str, cnn_model) -> tuple[np.ndarray, dict, np.ndarray, Image.Image]:
-    """Extract multi-scale ELA + CNN + sensor/spectral forensics.
-
-    Returns:
-        (feature_vector, telemetry_dict, global_normalized_ela_array, global_ela_pil)
-    """
+def extract_forensic_features(
+    image_path: str,
+    cnn_model,
+    vit_model: ViTDetector | None = None,
+    mnv3_model: MobileNetEmbedder | None = None,
+):
+    """Extract ViT, MobileNetV3, multi-scale ELA CNN, and sensor forensics."""
     with Image.open(image_path) as im:
         rgb = im.convert('RGB')
 
+    w, h = rgb.size
+    mnv3_emb = mnv3_model.embed(rgb) if mnv3_model is not None else np.zeros(576, dtype=np.float32)
+
+    if vit_model is not None:
+        v_glob = vit_model.predict_ai_prob(rgb)
+        cw5, ch5 = min(w, 512), min(h, 512)
+        c512 = rgb.crop(((w - cw5) // 2, (h - ch5) // 2, (w + cw5) // 2, (h + ch5) // 2))
+        v_crop = vit_model.predict_ai_prob(c512)
+    else:
+        v_glob, v_crop = 0.5, 0.5
+
     ela_global, g90_m, g90_s, _ = compute_jpeg_diff(rgb, 90)
     _, g75_m, _, _ = compute_jpeg_diff(rgb, 75)
-
     ext = ela_global.getextrema()
     max_d = max(ex[1] for ex in ext)
     ela_global_scaled = ImageEnhance.Brightness(ela_global).enhance(255.0 / max_d if max_d else 1.0)
     arr_global = np.array(ela_global_scaled.resize((128, 128)), dtype=np.float32) / 255.0
 
-    crops = get_native_crops(rgb, 256)
-    cnn_batch = [arr_global]
-    p90_means, p90_stds, p90_p95s, p75_means = [], [], [], []
-    luma_noises, chroma_noises, flat_noises, edge_noises = [], [], [], []
-    rg_corrs, gb_corrs, rb_corrs = [], [], []
-    block_ratios, chroma_subs, hf_ratios, mid_ratios = [], [], [], []
-    grads, grad_stds, sats, sat_stds, srm_h_vals = [], [], [], [], []
+    cw2, ch2 = min(w, 256), min(h, 256)
+    c256 = rgb.crop(((w - cw2) // 2, (h - ch2) // 2, (w + cw2) // 2, (h + ch2) // 2))
+    ela_patch, p90_m, p90_s, p90_95 = compute_jpeg_diff(c256, 90)
+    _, p75_m, _, _ = compute_jpeg_diff(c256, 75)
+    ext2 = ela_patch.getextrema()
+    md2 = max(ex[1] for ex in ext2)
+    ela_patch_scaled = ImageEnhance.Brightness(ela_patch).enhance(255.0 / md2 if md2 else 1.0)
+    arr_patch = np.array(ela_patch_scaled.resize((128, 128)), dtype=np.float32) / 255.0
 
-    for patch in crops:
-        diff90, m90, s90, q95 = compute_jpeg_diff(patch, 90)
-        _, m75, _, _ = compute_jpeg_diff(patch, 75)
-        p90_means.append(m90)
-        p90_stds.append(s90)
-        p90_p95s.append(q95)
-        p75_means.append(m75)
+    cnn_preds = cnn_model.predict(np.stack([arr_global, arr_patch], axis=0), verbose=0)
+    p_glob = float(cnn_preds[0, 0])
+    p_patch = float(cnn_preds[1, 0])
 
-        d_ext = diff90.getextrema()
-        d_max = max(ex[1] for ex in d_ext)
-        d_scaled = ImageEnhance.Brightness(diff90).enhance(255.0 / d_max if d_max else 1.0)
-        d_cnn = np.array(d_scaled.resize((128, 128)), dtype=np.float32) / 255.0
-        cnn_batch.append(d_cnn)
+    p_arr = np.asarray(c256, dtype=np.float32)
+    r, g, b = p_arr[:, :, 0], p_arr[:, :, 1], p_arr[:, :, 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    cb = -0.1687 * r - 0.3313 * g + 0.5 * b
+    cr = 0.5 * r - 0.4187 * g - 0.0813 * b
 
-        p_arr = np.asarray(patch, dtype=np.float32)
-        r, g, b = p_arr[:, :, 0], p_arr[:, :, 1], p_arr[:, :, 2]
-        lum = 0.299 * r + 0.587 * g + 0.114 * b
-        cb = -0.1687 * r - 0.3313 * g + 0.5 * b
-        cr = 0.5 * r - 0.4187 * g - 0.0813 * b
+    l_lap = _laplacian_residual(lum)
+    cb_lap = _laplacian_residual(cb)
+    cr_lap = _laplacian_residual(cr)
+    mad_l = float(np.median(np.abs(l_lap - np.median(l_lap))) / 0.6745)
+    mad_c = float(0.5 * (np.median(np.abs(cb_lap)) + np.median(np.abs(cr_lap))) / 0.6745)
 
-        srm3 = lum[:, 3:] - 3.0 * lum[:, 2:-1] + 3.0 * lum[:, 1:-2] - lum[:, :-3]
-        srm_h_vals.append(float(np.median(np.abs(srm3)) / 0.6745))
+    rg_corr = _safe_corr(_laplacian_residual(r).ravel(), _laplacian_residual(g).ravel())
+    gb_corr = _safe_corr(_laplacian_residual(g).ravel(), _laplacian_residual(b).ravel())
+    blk = compute_blockiness_8x8(lum)
+    csub = 0.5 * (compute_chroma_subsampling(cb) + compute_chroma_subsampling(cr))
 
-        l_lap = _laplacian_residual(lum)
-        cb_lap = _laplacian_residual(cb)
-        cr_lap = _laplacian_residual(cr)
-        mad_l = float(np.median(np.abs(l_lap - np.median(l_lap))) / 0.6745)
-        mad_c = float(0.5 * (np.median(np.abs(cb_lap)) + np.median(np.abs(cr_lap))) / 0.6745)
-        luma_noises.append(mad_l)
-        chroma_noises.append(mad_c)
+    mx = np.max(p_arr, axis=2)
+    mn = np.min(p_arr, axis=2)
+    sat = np.where(mx > 0, (mx - mn) / (mx + 1e-6), 0.0)
+    gx = np.abs(lum[:, 1:] - lum[:, :-1])
+    gy = np.abs(lum[1:, :] - lum[:-1, :])
+    grad = float(0.5 * (np.mean(gx) + np.mean(gy)))
 
-        gx = np.abs(lum[:, 1:] - lum[:, :-1])
-        gy = np.abs(lum[1:, :] - lum[:-1, :])
-        gmag = 0.5 * (gx[:-1, :] + gy[:, :-1])
-        mh = min(gmag.shape[0], l_lap.shape[0])
-        mw = min(gmag.shape[1], l_lap.shape[1])
-        gm_c = gmag[:mh, :mw]
-        ll_c = np.abs(l_lap[:mh, :mw])
-        q30 = np.percentile(gm_c, 30)
-        q70 = np.percentile(gm_c, 70)
-        flat_noises.append(float(np.mean(ll_c[gm_c <= q30])) if np.any(gm_c <= q30) else mad_l)
-        edge_noises.append(float(np.mean(ll_c[gm_c >= q70])) if np.any(gm_c >= q70) else mad_l)
-
-        r_lap = _laplacian_residual(r).ravel()
-        g_lap = _laplacian_residual(g).ravel()
-        b_lap = _laplacian_residual(b).ravel()
-        rg_corrs.append(_safe_corr(r_lap, g_lap))
-        gb_corrs.append(_safe_corr(g_lap, b_lap))
-        rb_corrs.append(_safe_corr(r_lap, b_lap))
-
-        block_ratios.append(compute_blockiness_8x8(lum))
-        chroma_subs.append(0.5 * (compute_chroma_subsampling(cb) + compute_chroma_subsampling(cr)))
-
-        grads.append(float(np.mean(gmag)))
-        grad_stds.append(float(np.std(gmag)))
-
-        mx = np.max(p_arr, axis=2)
-        mn = np.min(p_arr, axis=2)
-        sat = np.where(mx > 0, (mx - mn) / (mx + 1e-6), 0.0)
-        sats.append(float(np.mean(sat)))
-        sat_stds.append(float(np.std(sat)))
-
-        s = min(p_arr.shape[0], p_arr.shape[1], 128)
-        lum_s = lum[:s, :s] - np.mean(lum[:s, :s])
-        fft = np.abs(np.fft.fftshift(np.fft.fft2(lum_s)))
-        yy, xx = np.ogrid[:s, :s]
-        rr = np.sqrt((yy - s // 2) ** 2 + (xx - s // 2) ** 2)
-        low_e = float(np.mean(fft[(rr >= 2) & (rr < s * 0.1)]) + 1e-6)
-        mid_e = float(np.mean(fft[(rr >= s * 0.1) & (rr < s * 0.25)]) + 1e-6)
-        hi_e = float(np.mean(fft[(rr >= s * 0.35) & (rr < s * 0.49)]) + 1e-6)
-        hf_ratios.append(hi_e / mid_e)
-        mid_ratios.append(mid_e / low_e)
-
-    cnn_preds = cnn_model.predict(np.stack(cnn_batch, axis=0), verbose=0)
-    pred_g = cnn_preds[0]
-    patch_ai_probs = cnn_preds[1:, 0]
-
-    feats = np.array([
-        float(pred_g[0]),
-        float(pred_g[1]),
+    forensic_vec = np.array([
+        v_glob,
+        v_crop,
+        p_glob,
+        p_patch,
         g90_m,
         g90_s,
-        g75_m,
         g90_m / (g75_m + 1e-4),
-        float(np.mean(patch_ai_probs)),
-        float(np.std(patch_ai_probs)),
-        float(np.mean(p90_means)),
-        float(np.std(p90_means)),
-        float(np.mean(p90_stds)),
-        float(np.mean(p90_p95s)),
-        float(np.mean(p90_means) / (np.mean(p75_means) + 1e-4)),
-        float(np.mean(luma_noises)),
-        float(np.mean(chroma_noises)),
-        float(np.mean(chroma_noises) / (np.mean(luma_noises) + 0.5)),
-        float(np.mean(srm_h_vals)),
-        float(np.mean(flat_noises)),
-        float(np.mean(edge_noises)),
-        float(np.mean(flat_noises) / (np.mean(edge_noises) + 0.5)),
-        float(np.mean(rg_corrs)),
-        float(np.mean(gb_corrs)),
-        float(np.mean(rb_corrs)),
-        float(np.mean(block_ratios)),
-        float(np.mean(chroma_subs)),
-        float(np.mean(grads)),
-        float(np.mean(grad_stds)),
-        float(np.mean(sats)),
-        float(np.mean(sat_stds)),
-        float(np.mean(hf_ratios)),
-        float(np.mean(mid_ratios)),
+        p90_m,
+        p90_s,
+        p90_95,
+        p90_m / (p75_m + 1e-4),
+        mad_l,
+        mad_c,
+        mad_c / (mad_l + 0.5),
+        rg_corr,
+        gb_corr,
+        blk,
+        csub,
+        float(np.mean(sat)),
+        float(np.std(sat)),
+        grad,
     ], dtype=np.float32)
 
     telemetry = {
-        'ela_mean': round(float(np.mean(p90_means)), 2),
-        'luma_noise': round(float(np.mean(luma_noises)), 2),
-        'chroma_noise': round(float(np.mean(chroma_noises)), 2),
-        'bayer_corr': round(float(0.5 * (np.mean(rg_corrs) + np.mean(gb_corrs))), 3),
-        'blockiness': round(float(np.mean(block_ratios)), 3),
-        'chroma_subsampling': round(float(np.mean(chroma_subs)), 3),
-        'spectral_hf': round(float(np.mean(hf_ratios)), 3),
-        'cnn_global_ai': round(float(pred_g[0]) * 100, 2),
-        'cnn_patch_ai': round(float(np.mean(patch_ai_probs)) * 100, 2),
+        'vit_ai': round(v_glob * 100, 1),
+        'ela_mean': round(p90_m, 2),
+        'luma_noise': round(mad_l, 2),
+        'chroma_noise': round(mad_c, 2),
+        'bayer_corr': round(0.5 * (rg_corr + gb_corr), 3),
+        'blockiness': round(blk, 3),
+        'chroma_subsampling': round(csub, 3),
+        'cnn_global_ai': round(p_glob * 100, 2),
+        'cnn_patch_ai': round(p_patch * 100, 2),
     }
 
-    return feats, telemetry, arr_global, ela_global_scaled
+    return forensic_vec, mnv3_emb, telemetry, arr_global, ela_global_scaled
