@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+
+{% block title %}About Detectify — AI Art &amp; Photo Forensics{% endblock %}
+
+{% block content %}
+<header class="hero-header">
+    <span class="glass-pill hero-eyebrow">Digital Authenticity &amp; Visual Forensics</span>
+    <h1 class="hero-title">Protect Creative &amp; Photographic Truth</h1>
+    <p class="hero-subtitle">
+        Detectify combines classical Error Level Analysis, camera sensor noise forensics, and Convolutional Neural Networks to distinguish authentic photography and human artwork from generative AI.
+    </p>
+    <div style="display: flex; justify-content: center; gap: 12px; margin-top: 24px; flex-wrap: wrap;">
+        <a class="btn btn-primary" href="{{ url_for('index') }}">Open Forensic Detector</a>
+        <a class="btn btn-glass" href="{{ url_for('overview') }}">Explore Architecture</a>
+    </div>
+</header>
+
+<section class="content-grid">
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">Why Multi-Signal Forensics?</h2>
+        <p>
+            Relying solely on downsampled ELA can confuse high-resolution real-shot camera photographs with smooth diffusion outputs.
+        </p>
+        <p>
+            By extracting native-resolution patches alongside chrominance noise, 4:2:0 subsampling, and 8&times;8 DCT grid forensics, Detectify reliably separates real photographs, authentic human paintings, and AI-generated art.
+        </p>
+    </article>
+
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">Key Capabilities</h2>
+        <ul>
+            <li><strong>3-Class Forensic Verdict:</strong> Distinguishes <em>AI Generated Art</em>, <em>Real Human Art</em>, and <em>Real Shot Photograph</em>.</li>
+            <li><strong>Interactive ELA Split Reveal:</strong> Drag across any uploaded image to compare raw pixels directly against compression residuals.</li>
+            <li><strong>Dark Glass Telemetry Dashboard:</strong> Interactive epoch curves, confusion matrices, and forensic signal importance plots.</li>
+        </ul>
+    </article>
+</section>
+{% endblock %}

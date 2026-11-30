@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+
+{% block title %}Architecture &amp; Forensics — Detectify{% endblock %}
+
+{% block content %}
+<header class="hero-header">
+    <span class="glass-pill hero-eyebrow">IEEE Access 2025 &bull; Multi-Scale ELA + Sensor &amp; Spectral Fusion</span>
+    <h1 class="hero-title">Forensic Architecture Overview</h1>
+    <p class="hero-subtitle">
+        How Detectify fuses Error Level Analysis, a 4-block CNN, and native-resolution camera sensor forensics to separate AI-generated art from real paintings and real-shot photography.
+    </p>
+</header>
+
+<section class="content-grid">
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">Multi-Scale Error Level Analysis</h2>
+        <p>
+            ELA resaves the submitted image at a controlled <strong>90% and 75% JPEG quality</strong> and computes pixel-wise compression residuals on both the global image and native 256&times;256 crops.
+        </p>
+        <p>
+            Evaluating native-resolution patches prevents camera sensor grain and JPEG block artifacts in high-resolution photographs from being erased by downsampling.
+        </p>
+    </article>
+
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">4-Block CNN &amp; Hybrid Ensemble</h2>
+        <ul class="arch-list">
+            <li class="arch-item"><span>Global + Patch ELA CNN</span><code>128&times;128&times;3 &rarr; 4 Conv/BN/Pool Blocks</code></li>
+            <li class="arch-item"><span>Camera Sensor Residuals</span><code>Luminance &amp; Cb/Cr MAD + 3rd-order SRM</code></li>
+            <li class="arch-item"><span>Bayer Demosaicing Check</span><code>Inter-channel R-G, G-B, R-B correlations</code></li>
+            <li class="arch-item"><span>JPEG Grid &amp; Chroma Check</span><code>8&times;8 DCT Blockiness &amp; 4:2:0 Subsampling</code></li>
+            <li class="arch-item"><span>2D FFT Spectral Energy</span><code>High/Mid &amp; Mid/Low radial power ratios</code></li>
+            <li class="arch-item"><span>Calibrated 3-Class Fusion</span><code>ExtraTrees + RF + GBDT + MLP Soft Voting</code></li>
+        </ul>
+    </article>
+
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">AI-ArtBench + Real Photo Coverage</h2>
+        <p>
+            Built on the <strong>5,000-image AI-ArtBench</strong> foundation (2,500 Real Human Art vs. 2,500 AI-Generated Art) and extended with multi-domain real camera photographs and photorealistic AI imagery across 10 artistic styles:
+        </p>
+        <div class="style-chips">
+            <span class="glass-pill">Realism</span>
+            <span class="glass-pill">Renaissance</span>
+            <span class="glass-pill">Impressionism</span>
+            <span class="glass-pill">Expressionism</span>
+            <span class="glass-pill">Surrealism</span>
+            <span class="glass-pill">Romanticism</span>
+            <span class="glass-pill">Baroque</span>
+            <span class="glass-pill">Art Nouveau</span>
+            <span class="glass-pill">Ukiyo-e</span>
+            <span class="glass-pill">Camera Photography</span>
+        </div>
+    </article>
+
+    <article class="glass-panel content-card">
+        <h2 class="hover-heading">Research Reference</h2>
+        <p>
+            Inspired by Tinago, N., Verkijika, S. F., &amp; Mamabolo, K. E., <em>"Deepfakes in Visual Art: Differentiating AI-Generated Art From Human Art Using Convolutional Neural Networks (CNN)"</em>, IEEE Access, 2025.
+        </p>
+        <p style="font-family: var(--font-mono); font-size: 0.84rem; color: var(--accent-cyan);">
+            DOI: 10.1109/ACCESS.2025.3596882
+        </p>
+        <div style="display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap;">
+            <a class="btn btn-primary" href="{{ url_for('index') }}">Launch Detector</a>
+            <a class="btn btn-glass" href="{{ url_for('dashboard') }}">View Metrics</a>
+        </div>
+    </article>
+</section>
+{% endblock %}

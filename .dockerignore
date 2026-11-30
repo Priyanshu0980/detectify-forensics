@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.idea/
+uploads/
+static/uploads/*
+!static/uploads/.gitkeep
+static/pipeline/*
+!static/pipeline/.gitkeep
+static/ela_images/*
+!static/ela_images/.gitkeep
+temp.jpg
+error-response.html
+my_dataset.zip
+.git/

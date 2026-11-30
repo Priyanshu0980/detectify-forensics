@@ -1,0 +1,273 @@
+{% extends 'base.html' %}
+
+{% block title %}Detectify — AI Art &amp; Real Photo Forensics{% endblock %}
+
+{% block content %}
+<header class="hero-header detector-hero">
+    <span class="glass-pill hero-eyebrow">
+        <span>Multi-Scale ELA</span>
+        <span>&bull;</span>
+        <span>Sensor &amp; Spectral Forensics</span>
+        <span>&bull;</span>
+        <span>Hybrid CNN Ensemble</span>
+    </span>
+    <h1 class="hero-title">Detectify Forensic Studio</h1>
+    <p class="hero-subtitle">
+        Upload any artwork or camera photograph to inspect Error Level Analysis residuals, Bayer sensor noise, and classify AI-generated art, real human paintings, and real-shot photography.
+    </p>
+</header>
+
+<div id="errorBanner" class="alert-glass {% if not error %}is-hidden{% endif %}" role="alert">
+    <strong>Scan Error:</strong>
+    <span id="errorText">{{ error or '' }}</span>
+</div>
+
+<section class="studio-grid">
+    <div class="glass-panel studio-panel">
+        <div class="section-label">
+            <h2 class="hover-heading">Image Forensic Scanner</h2>
+            <span class="glass-pill">JPG &bull; PNG &bull; WEBP &bull; Max 16 MB</span>
+        </div>
+
+        <form
+            id="detectorForm"
+            method="post"
+            action="{{ url_for('index') }}"
+            enctype="multipart/form-data"
+            data-analyze-url="{{ url_for('api_analyze') }}"
+            data-sample-url="{{ url_for('api_analyze_sample') }}"
+        >
+            <input id="fileInput" type="file" name="file" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff" hidden>
+
+            <div id="dropzone" class="dropzone {% if uploaded_image_path %}has-file{% endif %}" tabindex="0" role="button" aria-label="Choose an image to analyze" aria-describedby="uploadInstructions">
+                <div class="scan-beam" aria-hidden="true"></div>
+                <div class="dropzone-empty">
+                    <div class="dropzone-icon" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                    </div>
+                    <p class="dropzone-title">Drop photo or artwork here, or click to browse</p>
+                    <p id="uploadInstructions" class="dropzone-hint">JPG, PNG, WEBP, BMP, or TIFF · Up to 16 MB</p>
+                </div>
+
+                <div class="dropzone-preview-wrap">
+                    <img id="dropzonePreview" class="dropzone-preview" src="{{ uploaded_image_path or '' }}" alt="Selected image preview">
+                    <span class="dropzone-hint">Click or drop another image to replace</span>
+                </div>
+            </div>
+
+            <div class="upload-actions">
+                <span id="fileMetaPill" class="file-meta-pill">
+                    {% if analysis and analysis.metadata %}
+                        {{ analysis.metadata.filename }} ({{ analysis.metadata.size_kb }} KB)
+                    {% else %}
+                        No image selected
+                    {% endif %}
+                </span>
+                <div style="display: flex; gap: 10px;">
+                    <button id="clearBtn" class="btn btn-glass" type="button">Reset</button>
+                    <button id="analyzeBtn" class="btn btn-primary" type="submit">Run Forensic Scan</button>
+                </div>
+            </div>
+            <p id="scanStatus" class="scan-status" role="status" aria-live="polite"></p>
+        </form>
+    </div>
+
+    <aside class="glass-panel studio-panel">
+        <div class="section-label">
+            <h2 class="hover-heading">Quick Test Samples</h2>
+            <span class="glass-pill">3-Class Benchmark</span>
+        </div>
+        <p style="margin: 0 0 14px; font-size: 0.88rem; color: var(--text-secondary); line-height: 1.55;">
+            Test curated AI artworks, real paintings, and real camera photographs in one click to inspect multi-domain confidence.
+        </p>
+
+        {% if samples %}
+            <div class="samples-grid">
+                {% for sample in samples %}
+                    <button
+                        type="button"
+                        class="sample-card"
+                        data-category="{{ sample.category }}"
+                        data-filename="{{ sample.filename }}"
+                        data-thumb="{{ sample.url }}"
+                        aria-label="Analyze sample: {{ sample.label }} — {{ sample.title }}"
+                    >
+                        <img class="sample-thumb" src="{{ sample.url }}" alt="{{ sample.label }} sample" loading="lazy">
+                        <div class="sample-info">
+                            <span class="sample-tag {% if sample.category == 'fake' %}is-fake{% elif sample.category == 'photo' %}is-photo{% else %}is-real{% endif %}">
+                                {% if sample.category == 'fake' %}AI Art{% elif sample.category == 'photo' %}Real Photo{% else %}Real Art{% endif %}
+                            </span>
+                            <span class="sample-name">{{ sample.title }}</span>
+                        </div>
+                    </button>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="empty-state">No test samples are currently available. You can still upload an image for analysis.</p>
+        {% endif %}
+    </aside>
+</section>
+
+<section id="resultsSection" class="results-section {% if not analysis %}is-hidden{% endif %}" aria-live="polite">
+    <div class="glass-panel verdict-panel">
+        <div>
+            <span id="verdictBadge" class="verdict-badge {% if analysis and analysis.is_ai %}is-ai{% elif analysis and analysis.result == 'Real Shot Photograph' %}is-photo{% else %}is-real{% endif %}">
+                {% if analysis and analysis.is_ai %}
+                    Synthetic / AI Signature Detected
+                {% elif analysis and analysis.result == 'Real Shot Photograph' %}
+                    Authentic Camera Photograph
+                {% else %}
+                    Authentic Human Artwork
+                {% endif %}
+            </span>
+            <h2 id="verdictTitle" class="verdict-title">{{ result or '' }}</h2>
+            <p id="verdictDesc" class="verdict-desc">
+                {% if analysis and analysis.is_ai %}
+                    Multi-scale ELA, chrominance noise, and CNN activation maps detected synthetic generation signatures.
+                {% elif analysis and analysis.result == 'Real Shot Photograph' %}
+                    Camera sensor noise residuals, 4:2:0 chroma subsampling, and Bayer channel correlations match an authentic camera photograph.
+                {% else %}
+                    Error Level Analysis and CNN feature maps align with authentic human painting brushstrokes and natural pigments.
+                {% endif %}
+            </p>
+            <div id="metaChips" class="meta-chips">
+                {% if analysis and analysis.metadata %}
+                    <span class="meta-chip">{{ analysis.metadata.dimensions }}</span>
+                    <span class="meta-chip">{{ analysis.metadata.format }}</span>
+                    <span class="meta-chip">{{ analysis.metadata.size_kb }} KB</span>
+                {% endif %}
+                {% if analysis and analysis.telemetry %}
+                    <span class="meta-chip">ELA Mean: {{ analysis.telemetry.ela_mean }}</span>
+                    <span class="meta-chip">Chroma Noise: {{ analysis.telemetry.chroma_noise }}</span>
+                    <span class="meta-chip">Bayer Corr: {{ analysis.telemetry.bayer_corr }}</span>
+                    <span class="meta-chip">DCT Block: {{ analysis.telemetry.blockiness }}</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="glass-card confidence-box">
+            <div class="confidence-top">
+                <span class="confidence-label">Hybrid Confidence</span>
+                <span id="confidenceValue" class="confidence-value">{{ confidence or 0 }}%</span>
+            </div>
+
+            <div class="prob-row">
+                <div class="prob-header">
+                    <span>AI Generated Art</span>
+                    <strong id="aiProbLabel">{{ analysis.ai_probability if analysis else 0 }}%</strong>
+                </div>
+                <div class="prob-track">
+                    <div id="aiProbBar" class="prob-fill is-ai" style="width: {{ analysis.ai_probability if analysis else 0 }}%;"></div>
+                </div>
+            </div>
+
+            <div class="prob-row">
+                <div class="prob-header">
+                    <span>Real Human Art</span>
+                    <strong id="realArtProbLabel">{{ analysis.real_art_probability if analysis else 0 }}%</strong>
+                </div>
+                <div class="prob-track">
+                    <div id="realArtProbBar" class="prob-fill is-real" style="width: {{ analysis.real_art_probability if analysis else 0 }}%;"></div>
+                </div>
+            </div>
+
+            <div class="prob-row">
+                <div class="prob-header">
+                    <span>Real Shot Photograph</span>
+                    <strong id="realPhotoProbLabel">{{ analysis.real_photo_probability if analysis else 0 }}%</strong>
+                </div>
+                <div class="prob-track">
+                    <div id="realPhotoProbBar" class="prob-fill is-photo" style="width: {{ analysis.real_photo_probability if analysis else 0 }}%;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="glass-panel comparison-panel">
+        <div class="section-label">
+            <h2 class="hover-heading">Error Level Analysis Comparison</h2>
+            <div class="segmented-control" role="tablist" aria-label="Comparison view mode">
+                <button id="modeSplitBtn" class="seg-btn active" type="button">Split Reveal</button>
+                <button id="modeSideBtn" class="seg-btn" type="button">Side by Side</button>
+            </div>
+        </div>
+
+        <div id="splitCompareWrap" class="split-compare-wrap">
+            <img id="splitElaImg" class="split-layer" src="{{ ela_image_path or '' }}" alt="ELA forensic map">
+            <div id="splitOverlay" class="split-overlay">
+                <img id="splitOrigImg" class="split-layer" src="{{ uploaded_image_path or '' }}" alt="Original image">
+            </div>
+            <div id="splitDivider" class="split-divider"></div>
+            <div id="splitKnob" class="split-knob">&#8596;</div>
+            <input id="splitRange" class="split-range" type="range" min="0" max="100" value="50" aria-label="Reveal slider between original image and ELA map">
+            <span class="glass-pill split-label split-label-left">Original</span>
+            <span class="glass-pill split-label split-label-right">ELA Residual</span>
+        </div>
+
+        <div id="sideBySideWrap" class="side-by-side is-hidden">
+            <div class="glass-card image-frame">
+                <div class="image-frame-header">
+                    <span>Submitted Image</span>
+                    <span class="glass-pill">RGB Input</span>
+                </div>
+                <img
+                    id="origImgSide"
+                    src="{{ uploaded_image_path or '' }}"
+                    alt="Submitted Image"
+                    data-zoom-src="{{ uploaded_image_path or '' }}"
+                    data-zoom-title="Submitted Image"
+                    data-zoom-desc="Original uploaded image prior to JPEG recompression."
+                >
+            </div>
+
+            <div class="glass-card image-frame">
+                <div class="image-frame-header">
+                    <span>Error Level Analysis Map</span>
+                    <span class="glass-pill">90% JPEG Diff</span>
+                </div>
+                <img
+                    id="elaImgSide"
+                    src="{{ ela_image_path or '' }}"
+                    alt="ELA Map"
+                    data-zoom-src="{{ ela_image_path or '' }}"
+                    data-zoom-title="Error Level Analysis (ELA) Map"
+                    data-zoom-desc="Brightness-amplified difference between the original image and its 90% JPEG recompressed version."
+                >
+            </div>
+        </div>
+    </div>
+
+    <div class="glass-panel pipeline-panel">
+        <div class="section-label">
+            <h2 class="hover-heading">7-Stage Forensic Pipeline</h2>
+            <span class="glass-pill">Click any stage to inspect</span>
+        </div>
+        <div id="pipelineGrid" class="pipeline-grid">
+            {% for step in pipeline_steps %}
+                <article class="glass-card glass-card-interactive pipeline-card">
+                    <div class="pipeline-top">
+                        <span class="pipeline-step-num">STAGE {{ step.step or '%02d'|format(loop.index) }}</span>
+                    </div>
+                    <img
+                        class="pipeline-thumb"
+                        src="{{ step.image }}"
+                        alt="{{ step.name }} preview"
+                        data-zoom-src="{{ step.image }}"
+                        data-zoom-title="Stage {{ step.step or '%02d'|format(loop.index) }}: {{ step.name }}"
+                        data-zoom-desc="{{ step.description or '' }}"
+                    >
+                    <h3>{{ step.name }}</h3>
+                    <p>{{ step.description or '' }}</p>
+                    {% if step.value %}
+                        <div class="pipeline-value">{{ step.value }}</div>
+                    {% endif %}
+                </article>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endblock %}

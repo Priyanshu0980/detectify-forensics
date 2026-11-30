@@ -1,0 +1,23 @@
+# Virtual Environment & IDE
+.venv/
+venv/
+.idea/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+
+# Local Test Data & Generated Runtime Artifacts
+my_dataset.zip
+uploads/
+static/uploads/*
+!static/uploads/.gitkeep
+static/pipeline/*
+!static/pipeline/.gitkeep
+static/ela_images/ela_*.png
+!static/ela_images/.gitkeep
+temp.jpg
+error-response.html
+
+# Environment files
+.env
