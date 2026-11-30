@@ -186,14 +186,14 @@
             return Number.isFinite(numericValue) ? Math.min(100, Math.max(0, numericValue)) : 0;
         };
 
-        const isAi = data.result === 'AI Generated Art';
+        const isAi = data.result === 'AI Generated';
         const isPhoto = data.result === 'Real Shot Photograph';
 
         if (badge) {
             badge.className = `verdict-badge ${isAi ? 'is-ai' : (isPhoto ? 'is-photo' : 'is-real')}`;
             badge.textContent = isAi
-                ? 'Synthetic / AI Signature Detected'
-                : (isPhoto ? 'Authentic Camera Photograph' : 'Authentic Human Artwork');
+                ? 'Synthetic / AI Generated'
+                : (isPhoto ? 'Authentic Camera Photograph' : 'Authentic Real Art');
         }
         if (title) title.textContent = data.result;
         if (desc) {

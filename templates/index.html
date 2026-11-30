@@ -13,7 +13,7 @@
     </span>
     <h1 class="hero-title">Detectify</h1>
     <p class="hero-subtitle">
-        Upload any artwork or camera photograph to inspect Error Level Analysis residuals, Bayer sensor noise, and classify AI-generated art, real human paintings, and real-shot photography.
+        Upload any artwork or camera photograph to inspect Error Level Analysis residuals, Bayer sensor noise, and classify AI Generated images, Real Art, and Real Shot Photographs.
     </p>
 </header>
 
@@ -99,7 +99,7 @@
                         <img class="sample-thumb" src="{{ sample.url }}" alt="{{ sample.label }} sample" loading="lazy">
                         <div class="sample-info">
                             <span class="sample-tag {% if sample.category == 'fake' %}is-fake{% elif sample.category == 'photo' %}is-photo{% else %}is-real{% endif %}">
-                                {% if sample.category == 'fake' %}AI Art{% elif sample.category == 'photo' %}Real Photo{% else %}Real Art{% endif %}
+                                {% if sample.category == 'fake' %}AI Generated{% elif sample.category == 'photo' %}Real Shot{% else %}Real Art{% endif %}
                             </span>
                             <span class="sample-name">{{ sample.title }}</span>
                         </div>
@@ -117,11 +117,11 @@
         <div>
             <span id="verdictBadge" class="verdict-badge {% if analysis and analysis.is_ai %}is-ai{% elif analysis and analysis.result == 'Real Shot Photograph' %}is-photo{% else %}is-real{% endif %}">
                 {% if analysis and analysis.is_ai %}
-                    Synthetic / AI Signature Detected
+                    Synthetic / AI Generated
                 {% elif analysis and analysis.result == 'Real Shot Photograph' %}
                     Authentic Camera Photograph
                 {% else %}
-                    Authentic Human Artwork
+                    Authentic Real Art
                 {% endif %}
             </span>
             <h2 id="verdictTitle" class="verdict-title">{{ result or '' }}</h2>
@@ -158,7 +158,7 @@
 
             <div class="prob-row">
                 <div class="prob-header">
-                    <span>AI Generated Art</span>
+                    <span>AI Generated</span>
                     <strong id="aiProbLabel">{{ analysis.ai_probability if analysis else 0 }}%</strong>
                 </div>
                 <div class="prob-track">
@@ -168,7 +168,7 @@
 
             <div class="prob-row">
                 <div class="prob-header">
-                    <span>Real Human Art</span>
+                    <span>Real Art</span>
                     <strong id="realArtProbLabel">{{ analysis.real_art_probability if analysis else 0 }}%</strong>
                 </div>
                 <div class="prob-track">

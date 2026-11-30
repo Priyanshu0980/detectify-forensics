@@ -70,32 +70,32 @@
     0.053674764931201935
   ],
   "hybrid": {
-    "accuracy": 0.8955223880597015,
-    "precision": 0.8969660625444208,
-    "recall": 0.8955223880597015,
-    "f1_score": 0.894999065495421,
+    "accuracy": 0.9549902152641878,
+    "precision": 0.9549824293175718,
+    "recall": 0.9549902152641878,
+    "f1_score": 0.9549810716934004,
     "classes": [
-      "AI Generated Art",
-      "Real Human Art",
+      "AI Generated",
+      "Real Art",
       "Real Shot Photograph"
     ],
     "confusion_matrix": [
       [
-        19,
-        0,
-        3
+        195,
+        1,
+        7
       ],
       [
         0,
-        12,
-        0
+        158,
+        4
       ],
       [
-        2,
-        2,
-        29
+        7,
+        4,
+        135
       ]
     ],
-    "sample_count": 67
+    "sample_count": 511
   }
 }

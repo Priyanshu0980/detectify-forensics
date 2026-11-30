@@ -11,7 +11,14 @@ from PIL import Image, ImageChops, ImageEnhance, UnidentifiedImageError
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
-from forensic_engine import LiteCNNModel, MobileNetEmbedder, ViTDetector, extract_forensic_features
+from forensic_engine import (
+    ForensicsGuardDetector,
+    LiteCNNModel,
+    MobileNetEmbedder,
+    ViTDetector,
+    extract_forensic_features,
+    predict_hybrid_bundle,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
@@ -24,6 +31,7 @@ TFLITE_FILENAME = 'model_ai_artbench_lite.tflite'
 TFLITE_PATH = os.path.join(BASE_DIR, TFLITE_FILENAME)
 MNV3_PATH = os.path.join(BASE_DIR, 'models', 'mobilenetv3_embed.tflite')
 VIT_ONNX_PATH = os.path.join(BASE_DIR, 'models', 'ai_detect_distilled', 'onnx', 'model_quantized.onnx')
+GUARD_ONNX_PATH = os.path.join(BASE_DIR, 'models', 'forensics_guard_tiny', 'model.onnx')
 MODEL_FILENAME = 'model_ai_artbench_run.h5'
 MODEL_PATH = os.path.join(BASE_DIR, MODEL_FILENAME)
 HYBRID_MODEL_PATH = os.path.join(BASE_DIR, 'model_hybrid_forensic.joblib')
@@ -58,9 +66,16 @@ else:
     )
 mnv3_model = MobileNetEmbedder(MNV3_PATH) if os.path.exists(MNV3_PATH) else None
 vit_model = ViTDetector(VIT_ONNX_PATH) if os.path.exists(VIT_ONNX_PATH) else None
+guard_model = ForensicsGuardDetector(GUARD_ONNX_PATH) if os.path.exists(GUARD_ONNX_PATH) else None
 hybrid_bundle = joblib.load(HYBRID_MODEL_PATH) if os.path.exists(HYBRID_MODEL_PATH) else None
 gc.collect()
-print('Models loaded! TFLite:', isinstance(model, LiteCNNModel), '| ViT:', vit_model is not None, '| MNV3:', mnv3_model is not None, '| Hybrid:', hybrid_bundle is not None)
+print(
+    'Models loaded! TFLite:', isinstance(model, LiteCNNModel),
+    '| Guard:', guard_model is not None,
+    '| ViT:', vit_model is not None,
+    '| MNV3:', mnv3_model is not None,
+    '| Hybrid:', hybrid_bundle is not None,
+)
 print('=' * 60)
 
 
@@ -76,7 +91,7 @@ def ensure_comparison_chart(my_model_accuracy: float, hybrid_accuracy: float | N
     matplotlib.use('Agg')
     from matplotlib.figure import Figure
     if hybrid_accuracy is not None:
-        labels = ['Baseline CNN', 'Hybrid 3-Class\n(Photos + Art)', 'ArtBench ELA\n+ CNN', 'IEEE Access\n2025 Paper']
+        labels = ['Baseline CNN', 'Hybrid 3-Class\n(DINOv2+ViT+FFT)', 'ArtBench ELA\n+ CNN', 'IEEE Access\n2025 Paper']
         values = [0.92, hybrid_accuracy, my_model_accuracy, 0.99]
         colors = ['#fbbf24', '#a78bfa', '#38bdf8', '#34d399']
     else:
@@ -162,7 +177,7 @@ def predict_with_probabilities(ela_image_path: str):
     real_prob = round(float(prediction[1]) * 100, 2)
     predicted_index = int(np.argmax(prediction))
     confidence = round(float(prediction[predicted_index]) * 100, 2)
-    result = 'AI Generated Art' if predicted_index == 0 else 'Real Human Art'
+    result = 'AI Generated' if predicted_index == 0 else 'Real Art'
 
     return confidence, result, image_array, ai_prob, real_prob
 
@@ -303,19 +318,13 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
         model,
         vit_model=vit_model,
         mnv3_model=mnv3_model,
+        guard_model=guard_model,
     )
     ela_filepath = os.path.join(ELA_DIR, f'ela_{upload_id}.png')
     ela_global_scaled.save(ela_filepath, optimize=True)
 
     if hybrid_bundle is not None:
-        clf = hybrid_bundle['classifier']
-        pca = hybrid_bundle.get('pca')
-        if pca is not None:
-            emb_pca = pca.transform(mnv3_emb.reshape(1, -1))
-            model_input = np.hstack([feats.reshape(1, -1), emb_pca])
-        else:
-            model_input = feats.reshape(1, -1)
-        probs = clf.predict_proba(model_input)[0]
+        probs = predict_hybrid_bundle(hybrid_bundle, feats, mnv3_emb)
         classes = hybrid_bundle['classes']
         pred_idx = int(np.argmax(probs))
         result = classes[pred_idx]
@@ -346,7 +355,7 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
         'uploaded_image_path': uploaded_image_url,
         'ela_image_path': ela_image_url,
         'result': result,
-        'is_ai': result == 'AI Generated Art',
+        'is_ai': result == 'AI Generated',
         'confidence': confidence,
         'ai_probability': ai_prob,
         'real_probability': real_prob,
@@ -368,8 +377,8 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
 def list_sample_artworks():
     samples = []
     categories = (
-        ('fake', 'AI Generated Art', 2),
-        ('real', 'Real Human Art', 2),
+        ('fake', 'AI Generated', 2),
+        ('real', 'Real Art', 2),
         ('photo', 'Real Shot Photograph', 2),
     )
     for category, label, limit in categories:
@@ -480,8 +489,8 @@ def api_analyze_sample():
         dst.write(src.read())
 
     truth_map = {
-        'fake': 'AI Generated Art',
-        'real': 'Real Human Art',
+        'fake': 'AI Generated',
+        'real': 'Real Art',
         'photo': 'Real Shot Photograph',
     }
     try:
@@ -555,6 +564,7 @@ def health():
         'status': 'ok',
         'model_loaded': model is not None,
         'hybrid_loaded': hybrid_bundle is not None,
+        'guard_loaded': guard_model is not None,
         'vit_loaded': vit_model is not None,
         'mnv3_loaded': mnv3_model is not None,
         'runtime': 'tflite' if isinstance(model, LiteCNNModel) else 'keras',

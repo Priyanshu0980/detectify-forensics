@@ -24,9 +24,9 @@
         <div class="kpi-sub">F1-score: {{ "%.4f"|format(metrics.f1_score) }}</div>
     </article>
     <article class="glass-panel kpi-card">
-        <div class="kpi-title">Hybrid 3-Class LOO</div>
+        <div class="kpi-title">Hybrid 3-Class CV</div>
         <div class="kpi-val">{{ "%.2f"|format((metrics.hybrid.accuracy * 100) if metrics.hybrid else 0) }}%</div>
-        <div class="kpi-sub">Photos + Paintings + AI Art</div>
+        <div class="kpi-sub">AI Generated + Real Art + Real Shot</div>
     </article>
     <article class="glass-panel kpi-card">
         <div class="kpi-title">Real Photo Recall</div>
@@ -75,26 +75,26 @@
     <article class="glass-panel chart-card">
         <div class="chart-header">
             <h2>Multi-Domain 3-Class Matrix</h2>
-            <span class="glass-pill">LOO Cross-Val</span>
+            <span class="glass-pill">5-Fold CV</span>
         </div>
         {% set hm = metrics.hybrid.confusion_matrix %}
         <div class="cm-grid-3">
             <div></div>
-            <div class="cm-axis-label">AI Art</div>
-            <div class="cm-axis-label">Human Art</div>
-            <div class="cm-axis-label">Real Photo</div>
+            <div class="cm-axis-label">AI Generated</div>
+            <div class="cm-axis-label">Real Art</div>
+            <div class="cm-axis-label">Real Shot</div>
 
-            <div class="cm-axis-label">AI Art</div>
+            <div class="cm-axis-label">AI Generated</div>
             <div class="cm-cell is-strong"><span class="cm-count">{{ hm[0][0] }}</span></div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[0][1] }}</span></div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[0][2] }}</span></div>
 
-            <div class="cm-axis-label">Human Art</div>
+            <div class="cm-axis-label">Real Art</div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[1][0] }}</span></div>
             <div class="cm-cell is-strong"><span class="cm-count">{{ hm[1][1] }}</span></div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[1][2] }}</span></div>
 
-            <div class="cm-axis-label">Real Photo</div>
+            <div class="cm-axis-label">Real Shot</div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[2][0] }}</span></div>
             <div class="cm-cell is-error"><span class="cm-count">{{ hm[2][1] }}</span></div>
             <div class="cm-cell is-strong"><span class="cm-count">{{ hm[2][2] }}</span></div>
