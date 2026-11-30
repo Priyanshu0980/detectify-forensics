@@ -1,3 +1,13 @@
+---
+title: Detectify Forensics
+emoji: 🔍
+colorFrom: indigo
+colorTo: blue
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Deepfakes in Visual Art --🎨 AI Art Detection using Error Level Analysis (ELA) and Convolutional Neural Networks (CNN)
 
 ## Overview
