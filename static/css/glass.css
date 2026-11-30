@@ -1526,52 +1526,6 @@ button, input, select, textarea {
     }
 }
 
-.nav-tools {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.service-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 11px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.045);
-    color: var(--text-muted);
-    font-size: 0.72rem;
-    white-space: nowrap;
-}
-
-.service-status-dot {
-    width: 7px;
-    height: 7px;
-    flex: 0 0 7px;
-    border-radius: 50%;
-    background: var(--accent-amber);
-    box-shadow: 0 0 10px currentColor;
-}
-
-.service-status[data-state="ready"] {
-    border-color: rgba(52, 211, 153, 0.28);
-    color: #a7f3d0;
-}
-
-.service-status[data-state="ready"] .service-status-dot {
-    background: var(--accent-emerald);
-}
-
-.service-status[data-state="offline"] {
-    border-color: rgba(251, 113, 133, 0.3);
-    color: #fda4af;
-}
-
-.service-status[data-state="offline"] .service-status-dot {
-    background: var(--accent-rose);
-}
-
 .dropzone:focus-visible,
 .nav-toggle:focus-visible,
 .nav-link:focus-visible,
@@ -1632,12 +1586,6 @@ button, input, select, textarea {
     text-align: center;
 }
 
-@media (max-width: 720px) {
-    .nav-tools {
-        margin-left: auto;
-    }
-}
-
 @media (max-width: 540px) {
     .nav-wrapper {
         top: 8px;
@@ -1662,16 +1610,6 @@ button, input, select, textarea {
     .brand-sub {
         font-size: 0.58rem;
         letter-spacing: 0.04em;
-    }
-
-    .service-status {
-        padding: 7px;
-    }
-
-    .service-status #serviceStatusText {
-        max-width: 82px;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     .page-container {

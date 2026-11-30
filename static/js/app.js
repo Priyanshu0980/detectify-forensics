@@ -8,28 +8,6 @@
         });
     }
 
-    const serviceStatus = document.getElementById('serviceStatus');
-    const serviceStatusText = document.getElementById('serviceStatusText');
-    const healthUrl = document.body.dataset.healthUrl;
-    if (serviceStatus && serviceStatusText && healthUrl) {
-        fetch(healthUrl, { headers: { Accept: 'application/json' } })
-            .then(async (response) => {
-                if (!response.ok) throw new Error(`Service check failed (${response.status}).`);
-                const health = await response.json();
-                if (health.status !== 'ok' || health.model_loaded !== true) {
-                    throw new Error('The model service is not ready.');
-                }
-                serviceStatus.dataset.state = 'ready';
-                serviceStatusText.textContent = health.hybrid_loaded
-                    ? 'Forensic service ready'
-                    : 'CNN service ready';
-            })
-            .catch(() => {
-                serviceStatus.dataset.state = 'offline';
-                serviceStatusText.textContent = 'Service unavailable';
-            });
-    }
-
     const modal = document.getElementById('imageModal');
     const modalImg = document.getElementById('modalImage');
     const modalTitle = document.getElementById('modalTitle');

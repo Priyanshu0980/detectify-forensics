@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}">
     {% block head_extra %}{% endblock %}
 </head>
-<body data-health-url="{{ url_for('health') }}">
+<body>
     <div class="ambient-canvas" aria-hidden="true">
         <div class="orb orb-1"></div>
         <div class="orb orb-2"></div>
@@ -38,13 +38,7 @@
                 </span>
             </a>
 
-            <div class="nav-tools">
-                <div id="serviceStatus" class="service-status" data-state="checking" role="status" aria-live="polite">
-                    <span class="service-status-dot" aria-hidden="true"></span>
-                    <span id="serviceStatusText">Checking model service</span>
-                </div>
-                <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle menu" aria-expanded="false">&#9776;</button>
-            </div>
+            <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle menu" aria-expanded="false">&#9776;</button>
 
             <div class="nav-links" id="navLinks">
                 <a class="nav-link {% if active_page == 'detector' %}active{% endif %}" href="{{ url_for('index') }}" {% if active_page == 'detector' %}aria-current="page"{% endif %}>Detector</a>
