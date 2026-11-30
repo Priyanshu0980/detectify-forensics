@@ -191,25 +191,35 @@ def extract_forensic_features(
         rgb = im.convert('RGB')
 
     w, h = rgb.size
-    mnv3_emb = mnv3_model.embed(rgb) if mnv3_model is not None else np.zeros(576, dtype=np.float32)
+    # Extract native-resolution center crops BEFORE downscaling global copy
+    cw5, ch5 = min(w, 512), min(h, 512)
+    c512 = rgb.crop(((w - cw5) // 2, (h - ch5) // 2, (w + cw5) // 2, (h + ch5) // 2))
+
+    cw2, ch2 = min(w, 256), min(h, 256)
+    c256 = rgb.crop(((w - cw2) // 2, (h - ch2) // 2, (w + cw2) // 2, (h + ch2) // 2))
+
+    # Cap global ELA/ViT copy to 1024px max side to prevent 502 OOM spikes on 12-24MP photos
+    if max(w, h) > 1024:
+        rgb_global = rgb.copy()
+        rgb_global.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
+    else:
+        rgb_global = rgb
+
+    mnv3_emb = mnv3_model.embed(rgb_global) if mnv3_model is not None else np.zeros(576, dtype=np.float32)
 
     if vit_model is not None:
-        v_glob = vit_model.predict_ai_prob(rgb)
-        cw5, ch5 = min(w, 512), min(h, 512)
-        c512 = rgb.crop(((w - cw5) // 2, (h - ch5) // 2, (w + cw5) // 2, (h + ch5) // 2))
+        v_glob = vit_model.predict_ai_prob(rgb_global)
         v_crop = vit_model.predict_ai_prob(c512)
     else:
         v_glob, v_crop = 0.5, 0.5
 
-    ela_global, g90_m, g90_s, _ = compute_jpeg_diff(rgb, 90)
-    _, g75_m, _, _ = compute_jpeg_diff(rgb, 75)
+    ela_global, g90_m, g90_s, _ = compute_jpeg_diff(rgb_global, 90)
+    _, g75_m, _, _ = compute_jpeg_diff(rgb_global, 75)
     ext = ela_global.getextrema()
     max_d = max(ex[1] for ex in ext)
     ela_global_scaled = ImageEnhance.Brightness(ela_global).enhance(255.0 / max_d if max_d else 1.0)
     arr_global = np.array(ela_global_scaled.resize((128, 128)), dtype=np.float32) / 255.0
 
-    cw2, ch2 = min(w, 256), min(h, 256)
-    c256 = rgb.crop(((w - cw2) // 2, (h - ch2) // 2, (w + cw2) // 2, (h + ch2) // 2))
     ela_patch, p90_m, p90_s, p90_95 = compute_jpeg_diff(c256, 90)
     _, p75_m, _, _ = compute_jpeg_diff(c256, 75)
     ext2 = ela_patch.getextrema()

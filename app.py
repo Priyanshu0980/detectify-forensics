@@ -1,3 +1,4 @@
+import gc
 import io
 import json
 import os
@@ -58,6 +59,7 @@ else:
 mnv3_model = MobileNetEmbedder(MNV3_PATH) if os.path.exists(MNV3_PATH) else None
 vit_model = ViTDetector(VIT_ONNX_PATH) if os.path.exists(VIT_ONNX_PATH) else None
 hybrid_bundle = joblib.load(HYBRID_MODEL_PATH) if os.path.exists(HYBRID_MODEL_PATH) else None
+gc.collect()
 print('Models loaded! TFLite:', isinstance(model, LiteCNNModel), '| ViT:', vit_model is not None, '| MNV3:', mnv3_model is not None, '| Hybrid:', hybrid_bundle is not None)
 print('=' * 60)
 
@@ -303,7 +305,7 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
         mnv3_model=mnv3_model,
     )
     ela_filepath = os.path.join(ELA_DIR, f'ela_{upload_id}.png')
-    ela_global_scaled.save(ela_filepath)
+    ela_global_scaled.save(ela_filepath, optimize=True)
 
     if hybrid_bundle is not None:
         clf = hybrid_bundle['classifier']
@@ -338,6 +340,7 @@ def run_analysis_pipeline(filepath: str, upload_id: str, display_name: str):
 
     uploaded_image_url = url_for('static', filename=static_filename(filepath))
     ela_image_url = url_for('static', filename=static_filename(ela_filepath))
+    gc.collect()
 
     return {
         'uploaded_image_path': uploaded_image_url,
@@ -539,6 +542,11 @@ def overview():
 def home():
     metrics = load_metrics()
     return render_template('home.html', metrics=metrics, active_page='home')
+
+
+@app.route('/favicon.ico')
+def favicon():
+    return send_from_directory(STATIC_DIR, 'favicon.svg', mimetype='image/svg+xml')
 
 
 @app.route('/health')
