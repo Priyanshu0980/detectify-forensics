@@ -9,6 +9,8 @@ static/pipeline/*
 !static/pipeline/.gitkeep
 static/ela_images/*
 !static/ela_images/.gitkeep
+model_ai_artbench_run.h5
+Colab Trained Notebook/
 temp.jpg
 error-response.html
 my_dataset.zip

@@ -4,17 +4,13 @@ import os
 import uuid
 
 import joblib
-import matplotlib
-matplotlib.use('Agg')
-from matplotlib.figure import Figure
 import numpy as np
 from flask import Flask, jsonify, render_template, request, send_from_directory, url_for
 from PIL import Image, ImageChops, ImageEnhance, UnidentifiedImageError
-from tensorflow import keras
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
-from forensic_engine import extract_forensic_features
+from forensic_engine import LiteCNNModel, extract_forensic_features
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
@@ -23,6 +19,8 @@ ELA_DIR = os.path.join(STATIC_DIR, 'ela_images')
 PIPELINE_DIR = os.path.join(STATIC_DIR, 'pipeline')
 TEST_DATASET_DIR = os.path.join(BASE_DIR, 'test_dataset')
 
+TFLITE_FILENAME = 'model_ai_artbench_lite.tflite'
+TFLITE_PATH = os.path.join(BASE_DIR, TFLITE_FILENAME)
 MODEL_FILENAME = 'model_ai_artbench_run.h5'
 MODEL_PATH = os.path.join(BASE_DIR, MODEL_FILENAME)
 HYBRID_MODEL_PATH = os.path.join(BASE_DIR, 'model_hybrid_forensic.joblib')
@@ -43,17 +41,21 @@ app = Flask(
 app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_BYTES
 
 print('=' * 60)
-print('MODEL PATH:', MODEL_PATH)
-print('EXISTS:', os.path.exists(MODEL_PATH))
-print('=' * 60)
-
-model = keras.models.load_model(MODEL_PATH)
-feature_model = keras.Model(
-    inputs=model.inputs,
-    outputs=model.get_layer('conv2d').output,
-)
+if os.path.exists(TFLITE_PATH):
+    print('MODEL PATH (TFLite):', TFLITE_PATH)
+    model = LiteCNNModel(TFLITE_PATH)
+    feature_model = None
+else:
+    from tensorflow import keras
+    print('MODEL PATH (Keras H5):', MODEL_PATH)
+    model = keras.models.load_model(MODEL_PATH)
+    feature_model = keras.Model(
+        inputs=model.inputs,
+        outputs=model.get_layer('conv2d').output,
+    )
 hybrid_bundle = joblib.load(HYBRID_MODEL_PATH) if os.path.exists(HYBRID_MODEL_PATH) else None
-print('Model, feature extractor, and hybrid ensemble loaded:', hybrid_bundle is not None)
+print('Model loaded successfully! Hybrid ensemble:', hybrid_bundle is not None)
+print('=' * 60)
 
 
 def load_metrics():
@@ -64,6 +66,9 @@ def load_metrics():
 
 
 def ensure_comparison_chart(my_model_accuracy: float, hybrid_accuracy: float | None = None):
+    import matplotlib
+    matplotlib.use('Agg')
+    from matplotlib.figure import Figure
     if hybrid_accuracy is not None:
         labels = ['Baseline CNN', 'Hybrid 3-Class\n(Photos + Art)', 'ArtBench ELA\n+ CNN', 'IEEE Access\n2025 Paper']
         values = [0.92, hybrid_accuracy, my_model_accuracy, 0.99]
@@ -162,7 +167,10 @@ def predict_fake_real(ela_image_path: str):
 
 
 def save_feature_map(image_array: np.ndarray, upload_id: str) -> str:
-    feature_maps = feature_model.predict(image_array.reshape(1, 128, 128, 3), verbose=0)[0]
+    if isinstance(model, LiteCNNModel):
+        feature_maps = model.extract_conv2d(image_array)
+    else:
+        feature_maps = feature_model.predict(image_array.reshape(1, 128, 128, 3), verbose=0)[0]
     feature_count = min(feature_maps.shape[-1], 16)
     tile_size = feature_maps.shape[0]
     montage = Image.new('RGB', (tile_size * 4, tile_size * 4))
@@ -524,6 +532,7 @@ def health():
         'status': 'ok',
         'model_loaded': model is not None,
         'hybrid_loaded': hybrid_bundle is not None,
+        'runtime': 'tflite' if isinstance(model, LiteCNNModel) else 'keras',
     })
 
 

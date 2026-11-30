@@ -2,7 +2,7 @@ flask>=3.0.0
 werkzeug>=3.0.0
 gunicorn>=22.0.0; sys_platform != "win32"
 waitress>=3.0.0; sys_platform == "win32"
-tensorflow-cpu>=2.16.0; sys_platform == "linux"
+ai-edge-litert>=1.0.0; sys_platform == "linux"
 tensorflow>=2.16.0; sys_platform != "linux"
 numpy>=1.26.0
 pillow>=10.0.0

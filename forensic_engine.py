@@ -1,7 +1,53 @@
 import io
 import os
+import threading
 import numpy as np
 from PIL import Image, ImageChops, ImageEnhance
+
+try:
+    from ai_edge_litert.interpreter import Interpreter as _LiteInterpreter
+except ImportError:
+    _LiteInterpreter = None
+
+
+class LiteCNNModel:
+    """Thread-safe TFLite wrapper providing softmax predictions and conv2d activations."""
+
+    def __init__(self, tflite_path: str):
+        interpreter_cls = _LiteInterpreter
+        if interpreter_cls is None:
+            import tensorflow as tf
+            interpreter_cls = tf.lite.Interpreter
+
+        self._lock = threading.Lock()
+        self._interpreter = interpreter_cls(model_path=tflite_path)
+        self._interpreter.allocate_tensors()
+        self._in_idx = self._interpreter.get_input_details()[0]['index']
+
+        out_details = self._interpreter.get_output_details()
+        self._prob_idx = next(d['index'] for d in out_details if len(d['shape']) == 2)
+        self._feat_idx = next(d['index'] for d in out_details if len(d['shape']) == 4)
+
+    def predict(self, batch: np.ndarray, verbose: int = 0) -> np.ndarray:
+        arr = np.asarray(batch, dtype=np.float32)
+        if arr.ndim == 3:
+            arr = arr[np.newaxis, ...]
+        results = []
+        with self._lock:
+            for i in range(arr.shape[0]):
+                self._interpreter.set_tensor(self._in_idx, arr[i:i + 1])
+                self._interpreter.invoke()
+                results.append(self._interpreter.get_tensor(self._prob_idx)[0].copy())
+        return np.stack(results, axis=0)
+
+    def extract_conv2d(self, image_array: np.ndarray) -> np.ndarray:
+        arr = np.asarray(image_array, dtype=np.float32)
+        if arr.ndim == 3:
+            arr = arr[np.newaxis, ...]
+        with self._lock:
+            self._interpreter.set_tensor(self._in_idx, arr[:1])
+            self._interpreter.invoke()
+            return self._interpreter.get_tensor(self._feat_idx)[0].copy()
 
 CLASSES = ['AI Generated Art', 'Real Human Art', 'Real Shot Photograph']
 
